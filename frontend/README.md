@@ -11,3 +11,10 @@ Read [docs/API.md](../docs/API.md) before writing screens. In particular:
 - The reception screen needs a **Reset demo data** button that calls `POST /api/reception/reset`.
 
 Start the API with `npm run dev` in the project root (port 3001), then point this app at `http://localhost:3001`.
+
+Supabase client settings for this Next.js app belong in `frontend/.env.local`:
+
+- `NEXT_PUBLIC_SUPABASE_URL`
+- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+
+That file is not committed. Appointments, login, and chat still go through the API on port 3001. The publishable key is not the database password, so it cannot replace that API.

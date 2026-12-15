@@ -6,12 +6,16 @@ The clinic clock is Tuesday 15 December 2026, 09:00, Asia/Karachi. Change it in 
 
 ## Team
 
-- Team name: (fill in)
-- Members: (fill in)
+- Team name: The Algorithmists
+- Members:
+  - FA24-ELC-047 Habiba Faisal
+  - FA24-ELC-020 Dua Maaz Awan
+  - FA24-ELC-026 Sheeza Mehmood
+  - FA23-BCS-007 Maseera Arshad
 - University: (fill in)
 - Live demo: (fill in after deploy)
 - Demo video: (fill in)
-- GitHub: (fill in)
+- GitHub: https://github.com/Maseera14/The-Algorithmists
 
 ## Stack
 
@@ -74,6 +78,7 @@ Names only. Do not commit real keys. `.env.example` has the placeholders.
 - `BACKUP_API_KEY`, `BACKUP_MODEL`, `BACKUP_BASE_URL` — optional second OpenAI-compatible provider
 - `STATUS_HOLD_MS` — how long the progress line stays up. Default `800`
 - `APP_URL`
+- `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` — public frontend client settings, not the database password
 
 ## Demo logins
 
@@ -101,15 +106,16 @@ Seeded bookings:
 
 ## Deploy
 
-Run this API as one long-lived Node process (Render or Railway), not as a multi-instance serverless app. The SQLite file is the database the judge shares.
+This API is one Node process. `render.yaml` is set up for a free Render web service.
+
+On the free plan the server sleeps after about 15 idle minutes, and a restart brings back the three seed appointments. Press **Reset demo data** at the start of a judging session. Bookings made after that stay until the next restart.
 
 ```bash
 npm run build
-npm run setup
 npm start
 ```
 
-Set the environment variables on the host. Leave Vercel Deployment Protection off if the frontend is on Vercel, and point the frontend at this API's public URL. The live link must open without a Vercel or Google login.
+Set the environment variables on the host, including `GEMINI_API_KEY`. Leave Vercel Deployment Protection off if the frontend is on Vercel, and point the frontend at this API's public URL. The live link must open without a Vercel or Google login.
 
 Keep a spare AI key. Judging is about 10–15 messages.
 

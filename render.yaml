@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: shifacare-api
+    runtime: node
+    plan: free
+    branch: main
+    buildCommand: npm install --include=dev && npm run build && npx prisma db push
+    startCommand: node dist/index.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        value: file:./dev.db
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CLINIC_TODAY
+        value: "2026-12-15"
+      - key: CLINIC_NOW_TIME
+        value: "09:00"
+      - key: CLINIC_TIMEZONE
+        value: Asia/Karachi
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: GEMINI_BASE_URL
+        value: https://generativelanguage.googleapis.com/v1beta/openai
+      - key: STATUS_HOLD_MS
+        value: "800"
+      - key: GEMINI_API_KEY
+        sync: false

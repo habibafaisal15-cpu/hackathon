@@ -6,8 +6,8 @@ async function main() {
   await ensureBaseline();
   const port = Number(process.env.PORT || 3001);
   const app = createApp();
-  app.listen(port, () => {
-    console.log(`ShifaCare API listening on http://localhost:${port}`);
+  app.listen(port, "0.0.0.0", () => {
+    console.log(`ShifaCare API listening on port ${port}`);
   });
 }
 

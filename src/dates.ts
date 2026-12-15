@@ -122,6 +122,35 @@ function keepNonOverlapping(items: RawMention[]): RawMention[] {
   return kept.sort((a, b) => a.index - b.index);
 }
 
+export const URDU_DAYS: { phrase: string; plus?: number; dow?: number }[] = [
+  { phrase: "پرسوں", plus: 2 },
+  { phrase: "جمعرات", dow: 4 },
+  { phrase: "ہفتہ", dow: 6 },
+  { phrase: "اتوار", dow: 7 },
+  { phrase: "جمعہ", dow: 5 },
+  { phrase: "منگل", dow: 2 },
+  { phrase: "بدھ", dow: 3 },
+  { phrase: "پیر", dow: 1 },
+  { phrase: "آج", plus: 0 },
+  { phrase: "کل", plus: 1 },
+];
+
+function findUrduDates(text: string, now: DateTime): RawMention[] {
+  const found: RawMention[] = [];
+  const today = now.startOf("day");
+  for (const item of URDU_DAYS) {
+    let from = 0;
+    while (from < text.length) {
+      const index = text.indexOf(item.phrase, from);
+      if (index < 0) break;
+      const date = item.dow ? dateForWeekday(item.dow, now, false) : today.plus({ days: item.plus ?? 0 });
+      found.push({ phrase: item.phrase, date, index, end: index + item.phrase.length });
+      from = index + item.phrase.length;
+    }
+  }
+  return found;
+}
+
 export function findDateMentions(text: string, now = getClinicNow()): DateMention[] {
   const found: RawMention[] = [];
   const phrases = new RegExp(phraseRe.source, "gi");
@@ -153,6 +182,8 @@ export function findDateMentions(text: string, now = getClinicNow()): DateMentio
     const date = DateTime.fromObject({ year, month, day: Number(match[2]) }, { zone: now.zone }).startOf("day");
     if (date.isValid) found.push({ phrase: match[0], date, index: match.index, end: match.index + match[0].length });
   }
+
+  found.push(...findUrduDates(text, now));
 
   return keepNonOverlapping(found).map((item) => ({
     ...item,
@@ -200,7 +231,26 @@ export function to24(hour: number, minute: number, ampm?: string): { hour: numbe
   return { hour: h, minute };
 }
 
+const URDU_HOURS: [string, number][] = [
+  ["گیارہ", 11],
+  ["بارہ", 12],
+  ["دس", 10],
+  ["آٹھ", 8],
+  ["سات", 7],
+  ["پانچ", 5],
+  ["چار", 4],
+  ["تین", 3],
+  ["نو", 9],
+  ["چھ", 6],
+  ["دو", 2],
+  ["ایک", 1],
+];
+
 export function parseExplicitTime(text: string): { hour: number; minute: number } | null {
+  if (text.includes("بجے")) {
+    const word = URDU_HOURS.find(([hourWord]) => text.includes(hourWord));
+    if (word) return to24(word[1], 0);
+  }
   const at = text.match(/\bat\s+(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?\b/i);
   if (at) return to24(Number(at[1]), Number(at[2] ?? 0), at[3]);
   const hm = text.match(/\b([01]?\d|2[0-3]):([0-5]\d)\s*(am|pm)?\b/);
@@ -216,7 +266,8 @@ function hasClock(text: string): boolean {
   return (
     /\bat\s+\d{1,2}\b/i.test(text) ||
     /\b\d{1,2}:\d{2}\b/.test(text) ||
-    /\b\d{1,2}(?:[:.]\d{2})?\s*(am|pm)\b/i.test(text)
+    /\b\d{1,2}(?:[:.]\d{2})?\s*(am|pm)\b/i.test(text) ||
+    (text.includes("بجے") && URDU_HOURS.some(([word]) => text.includes(word)))
   );
 }
 

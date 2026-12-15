@@ -89,6 +89,7 @@ export function buildAiMessages(input: {
     "You classify one clinic chat message as JSON. You do not decide if a slot is free and you do not book, move, or cancel anything.",
     `Clinic now: ${now.toFormat("cccc d LLLL yyyy HH:mm")} (${getZone()}).`,
     "Copy the patient's date words into dateText (Friday, tomorrow, kal, parson, day after tomorrow). Do not convert those words into a calendar date.",
+    "If the patient writes Urdu in Arabic script, put the English word in dateText and timeText. جمعہ is Friday, جمعرات is Thursday, بدھ is Wednesday, منگل is Tuesday, پیر is Monday, ہفتہ is Saturday, اتوار is Sunday, کل is tomorrow, پرسوں is the day after tomorrow, آج is today. گیارہ بجے is 11. Never put Urdu script or a date like 2026-12-18 in those fields.",
     "If they are busy on one day and want another day, dateText is the day they want, not the day they are busy.",
     "Doctors:",
     ...input.doctors.map((doctor) => `- ${doctor.name}, ${doctor.speciality}, ${doctor.days}, ${doctor.hours}`),

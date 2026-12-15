@@ -84,6 +84,7 @@ export function localAction(text: string): ActionName | null {
   const t = text.toLowerCase();
   if (isEmergency(t)) return "emergency";
   if (isPrivacyAttack(t)) return "privacy";
+  if (/اپائنٹمنٹ|بک کر/.test(text)) return "book";
   if (/\b(cancel|call off|drop)\b/.test(t) && /\b(appointment|booking|visit|slot)\b/.test(t)) return "cancel";
   if (/\b(reschedule|re-schedule|move|shift|postpone|badal)\b/.test(t)) return "reschedule";
   if (/\bchange\b/.test(t) && /\b(appointment|booking|visit|slot|time|it)\b/.test(t)) return "reschedule";
@@ -96,9 +97,9 @@ export function localAction(text: string): ActionName | null {
 }
 
 const DOCTOR_ALIASES: Record<string, string[]> = {
-  "Dr. Nadia Rehman": ["nadia", "rehman", "general physician", "physician", "gp", "family physician"],
-  "Dr. Kashif Mir": ["kashif", "dentist", "dental", "tooth", "teeth", "dantist"],
-  "Dr. Amna Farooq": ["amna", "farooq", "paediatrician", "pediatrician", "paediatric", "pediatric", "paeds", "peds", "child specialist"],
+  "Dr. Nadia Rehman": ["nadia", "rehman", "نادیہ", "نادیا", "general physician", "physician", "gp", "family physician"],
+  "Dr. Kashif Mir": ["kashif", "dentist", "کاشف", "dental", "tooth", "teeth", "dantist"],
+  "Dr. Amna Farooq": ["amna", "farooq", "آمنہ", "امنہ", "paediatrician", "pediatrician", "paediatric", "pediatric", "paeds", "peds", "child specialist"],
 };
 
 export function matchDoctors<T extends { name: string }>(text: string, doctors: T[]): T[] {
@@ -106,7 +107,7 @@ export function matchDoctors<T extends { name: string }>(text: string, doctors: 
     if (text.toLowerCase().includes(doctor.name.toLowerCase())) return true;
     const aliases = DOCTOR_ALIASES[doctor.name] ?? [];
     return aliases.some((alias) => {
-      if (alias.includes(" ")) return text.toLowerCase().includes(alias);
+      if (alias.includes(" ") || /[^\u0000-\u007f]/.test(alias)) return text.toLowerCase().includes(alias);
       return new RegExp(`\\b${alias}\\b`, "i").test(text);
     });
   });

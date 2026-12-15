@@ -25,6 +25,7 @@ test("clinic clock and relative dates", () => {
     "2026-12-18"
   );
   assert.equal(day("parson busy hoon, Friday kar do"), "2026-12-18");
+  assert.equal(day("مجھے جمعہ کو ڈاکٹر نادیہ کے ساتھ گیارہ بجے اپائنٹمنٹ بک کر دیں"), "2026-12-18");
   assert.equal(day("Book me with the dentist on Wednesday at 4"), "2026-12-16");
   assert.equal(day("Book Dr. Nadia on Saturday at 11"), "2026-12-19");
   assert.equal(day("Dentist on Tuesday at 4"), "2026-12-15");
@@ -44,6 +45,11 @@ test("times and same-time phrasing", () => {
     minute: 0,
   });
   assert.deepEqual(resolveTime("11:30 is fine", null, false), { same: false, hour: 11, minute: 30 });
+  assert.deepEqual(resolveTime("مجھے جمعہ کو ڈاکٹر نادیہ کے ساتھ گیارہ بجے اپائنٹمنٹ بک کر دیں", null, false), {
+    same: false,
+    hour: 11,
+    minute: 0,
+  });
   assert.deepEqual(resolveTime("move it", "4pm", false), { same: false, hour: 16, minute: 0 });
 });
 

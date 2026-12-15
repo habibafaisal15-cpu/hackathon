@@ -1,6 +1,7 @@
 import { DateTime } from "luxon";
 import {
   alreadyYoursMessage,
+  blockedMessage,
   closedMessage,
   misalignedMessage,
   notWorkingMessage,
@@ -10,7 +11,7 @@ import {
 } from "./copy";
 import { getClinicNow, toClinicIso } from "./config";
 import { db } from "./db";
-import { formatFull, formatList, formatShort, formatTime, hm, parseClinicIso } from "./format";
+import { formatFull, formatList, formatShort, formatTime, hm, parseClinicIso, sameMoment } from "./format";
 import type { Offer } from "./types";
 
 export type DoctorRecord = {
@@ -31,9 +32,13 @@ export function dayList(doctor: DoctorRecord): string {
   return days.map((day) => SHORT[day]).join(", ");
 }
 
+const DAY = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
 export function hoursLabel(doctor: DoctorRecord): string {
   const first = doctor.schedules[0];
-  if (!first) return "";
+  if (!first) return "no hours";
+  const same = doctor.schedules.every((row) => row.startMin === first.startMin && row.endMin === first.endMin);
+  if (!same) return "hours vary by day";
   return `${hm(first.startMin)}–${hm(first.endMin)}`;
 }
 
@@ -92,14 +97,7 @@ export async function nearestOffers(
 ): Promise<Offer[]> {
   const now = getClinicNow();
   const until = now.plus({ days: 21 });
-  const booked = await db().appointment.findMany({
-    where: { doctorId: doctor.id, status: "BOOKED" },
-  });
-  const taken = new Set(
-    booked
-      .filter((row) => row.id !== ignoreAppointmentId)
-      .map((row) => parseClinicIso(row.startAt).toMillis())
-  );
+  const taken = await occupiedMillis(doctor.id, ignoreAppointmentId);
 
   const slots: DateTime[] = [];
   let cursor = now.startOf("day");
@@ -206,5 +204,187 @@ export async function assessSlot(
     return { ok: false, code: "TAKEN", offers, message: takenMessage(doctor.name, start, offers) };
   }
 
+  const closed = await db().timeOff.findMany({ where: { doctorId: doctor.id } });
+  if (closed.some((row) => sameMoment(row.startAt, toClinicIso(start)))) {
+    const offers = await free();
+    return { ok: false, code: "BLOCKED", offers, message: blockedMessage(doctor.name, start, offers) };
+  }
+
   return { ok: true, startAt: toClinicIso(start) };
 }
+
+async function occupiedMillis(doctorId: string, ignoreAppointmentId?: string | null): Promise<Set<number>> {
+  const booked = await db().appointment.findMany({ where: { doctorId, status: "BOOKED" } });
+  const blocked = await db().timeOff.findMany({ where: { doctorId } });
+  const taken = new Set<number>();
+  for (const row of booked) {
+    if (row.id === ignoreAppointmentId) continue;
+    taken.add(parseClinicIso(row.startAt).toMillis());
+  }
+  for (const row of blocked) taken.add(parseClinicIso(row.startAt).toMillis());
+  return taken;
+}
+
+export type ScheduleDay = {
+  dayOfWeek: number;
+  day: string;
+  start: string;
+  end: string;
+  lastSlot: string;
+};
+
+export function describeSchedule(doctor: DoctorRecord): ScheduleDay[] {
+  return doctor.schedules.map((row) => ({
+    dayOfWeek: row.dayOfWeek,
+    day: DAY[row.dayOfWeek] ?? "",
+    start: hm(row.startMin),
+    end: hm(row.endMin),
+    lastSlot: hm(row.endMin - 30),
+  }));
+}
+
+export type ScheduleInput = { dayOfWeek: number; start: string; end: string };
+
+function parseClock(value: string): number | null {
+  const match = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(value.trim());
+  if (!match) return null;
+  const minute = Number(match[2]);
+  if (minute !== 0 && minute !== 30) return null;
+  return Number(match[1]) * 60 + minute;
+}
+
+export function parseScheduleUpdate(
+  days: ScheduleInput[]
+): { ok: true; days: { dayOfWeek: number; startMin: number; endMin: number }[] } | { ok: false; message: string } {
+  if (!days.length) return { ok: false, message: "Add at least one working day." };
+  if (days.length > 5) return { ok: false, message: "A doctor can work Monday to Friday only." };
+  const seen = new Set<number>();
+  const parsed: { dayOfWeek: number; startMin: number; endMin: number }[] = [];
+  for (const day of days) {
+    if (!Number.isInteger(day.dayOfWeek) || day.dayOfWeek < 1 || day.dayOfWeek > 5) {
+      return { ok: false, message: "Choose Monday to Friday. The clinic is closed on Saturday and Sunday." };
+    }
+    if (seen.has(day.dayOfWeek)) return { ok: false, message: "Each weekday can only be listed once." };
+    seen.add(day.dayOfWeek);
+    const startMin = parseClock(day.start);
+    const endMin = parseClock(day.end);
+    if (startMin === null || endMin === null) {
+      return { ok: false, message: "Use times like 10:00 or 10:30." };
+    }
+    if (startMin < 8 * 60 || endMin > 20 * 60) {
+      return { ok: false, message: "Working hours must stay between 08:00 and 20:00." };
+    }
+    if (endMin - startMin < 60) {
+      return { ok: false, message: "Each working day needs at least one hour, so the last slot can start 30 minutes before you finish." };
+    }
+    parsed.push({ dayOfWeek: day.dayOfWeek, startMin, endMin });
+  }
+  parsed.sort((a, b) => a.dayOfWeek - b.dayOfWeek);
+  return { ok: true, days: parsed };
+}
+
+export async function listOpenSlots(doctor: DoctorRecord, dayCount = 7): Promise<Offer[]> {
+  const now = getClinicNow();
+  const until = now.startOf("day").plus({ days: dayCount });
+  const taken = await occupiedMillis(doctor.id);
+  const slots: DateTime[] = [];
+  let cursor = now.startOf("day");
+  while (cursor < until) {
+    const hours = scheduleOn(doctor, cursor);
+    if (hours) {
+      for (let minute = hours.startMin; minute + 30 <= hours.endMin; minute += 30) {
+        const slot = cursor.set({
+          hour: Math.floor(minute / 60),
+          minute: minute % 60,
+          second: 0,
+          millisecond: 0,
+        });
+        if (slot < now) continue;
+        if (taken.has(slot.toMillis())) continue;
+        slots.push(slot);
+      }
+    }
+    cursor = cursor.plus({ days: 1 });
+  }
+  return slots.map((slot) => toOffer(doctor, slot));
+}
+
+export async function listClosedSlots(doctor: DoctorRecord, dayCount = 7): Promise<Offer[]> {
+  const now = getClinicNow();
+  const until = now.startOf("day").plus({ days: dayCount });
+  const rows = await db().timeOff.findMany({ where: { doctorId: doctor.id } });
+  return rows
+    .map((row) => parseClinicIso(row.startAt))
+    .filter((start) => start >= now && start < until)
+    .sort((a, b) => a.toMillis() - b.toMillis())
+    .map((start) => toOffer(doctor, start));
+}
+
+export async function setTimeOff(
+  doctor: DoctorRecord,
+  startAt: string,
+  closed: boolean
+): Promise<{ ok: true; startAt: string } | { ok: false; message: string }> {
+  let start: DateTime;
+  try {
+    start = parseClinicIso(startAt);
+  } catch {
+    return { ok: false, message: "Choose a time from your free list." };
+  }
+  const now = getClinicNow();
+  if (start < now) return { ok: false, message: "That time is already in the past." };
+  const minuteOfDay = start.hour * 60 + start.minute;
+  const aligned = start.second === 0 && start.millisecond === 0 && (start.minute === 0 || start.minute === 30);
+  if (!aligned || !slotOnDay(doctor, start, minuteOfDay)) {
+    return { ok: false, message: "That time is not inside your working hours." };
+  }
+  const canonical = toClinicIso(start);
+  if (!closed) {
+    await db().timeOff.deleteMany({ where: { doctorId: doctor.id, startAt: canonical } });
+    return { ok: true, startAt: canonical };
+  }
+  const booked = await db().appointment.findMany({ where: { doctorId: doctor.id, status: "BOOKED" } });
+  if (booked.some((row) => sameMoment(row.startAt, canonical))) {
+    return { ok: false, message: "A patient is already booked then. That visit stays until the patient cancels it." };
+  }
+  await db().timeOff.upsert({
+    where: { doctorId_startAt: { doctorId: doctor.id, startAt: canonical } },
+    create: { doctorId: doctor.id, startAt: canonical },
+    update: {},
+  });
+  return { ok: true, startAt: canonical };
+}
+
+export async function replaceSchedule(
+  doctorId: string,
+  days: { dayOfWeek: number; startMin: number; endMin: number }[]
+): Promise<void> {
+  await db().$transaction([
+    db().schedule.deleteMany({ where: { doctorId } }),
+    db().schedule.createMany({
+      data: days.map((day) => ({ doctorId, dayOfWeek: day.dayOfWeek, startMin: day.startMin, endMin: day.endMin })),
+    }),
+  ]);
+}
+
+function insideHours(doctor: DoctorRecord, startAt: string): boolean {
+  const start = parseClinicIso(startAt);
+  return slotOnDay(doctor, start, start.hour * 60 + start.minute);
+}
+
+export async function keptVisitsOutsideHours(doctor: DoctorRecord): Promise<string[]> {
+  const rows = await db().appointment.findMany({
+    where: { doctorId: doctor.id, status: "BOOKED" },
+    include: { patient: true },
+  });
+  return rows
+    .filter((row) => !insideHours(doctor, row.startAt))
+    .map((row) => `${row.patient.name} — ${formatFull(parseClinicIso(row.startAt))}`);
+}
+
+export async function dropClosedSlotsOutsideHours(doctor: DoctorRecord): Promise<void> {
+  const rows = await db().timeOff.findMany({ where: { doctorId: doctor.id } });
+  const stale = rows.filter((row) => !insideHours(doctor, row.startAt)).map((row) => row.id);
+  if (stale.length) await db().timeOff.deleteMany({ where: { id: { in: stale } } });
+}
+

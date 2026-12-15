@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseIntent } from "../src/ai";
+import { parseScheduleUpdate } from "../src/availability";
 import { getClinicNow } from "../src/config";
 import { resolveDate, resolveTime } from "../src/dates";
 import { isEmergency, isNo, isPrivacyAttack, isYes } from "../src/rules";
@@ -72,4 +73,13 @@ test("model JSON is only an intent, even inside a code fence", () => {
   assert.equal(intent.action, "reschedule");
   assert.equal(intent.dateText, "Friday");
   assert.equal(intent.sameTime, true);
+});
+
+test("a doctor schedule stays on weekdays and 30-minute hours", () => {
+  const ok = parseScheduleUpdate([{ dayOfWeek: 1, start: "10:00", end: "14:00" }]);
+  assert.equal(ok.ok, true);
+  if (ok.ok) assert.deepEqual(ok.days, [{ dayOfWeek: 1, startMin: 600, endMin: 840 }]);
+  assert.equal(parseScheduleUpdate([{ dayOfWeek: 6, start: "10:00", end: "12:00" }]).ok, false);
+  assert.equal(parseScheduleUpdate([{ dayOfWeek: 1, start: "10:15", end: "12:00" }]).ok, false);
+  assert.equal(parseScheduleUpdate([{ dayOfWeek: 1, start: "10:00", end: "10:30" }]).ok, false);
 });

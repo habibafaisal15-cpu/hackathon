@@ -1,7 +1,7 @@
 import type { Request, Response } from "express";
 import type { Express } from "express";
 import { z } from "zod";
-import { dayList, hoursLabel, lastSlotLabel, loadDoctors } from "./availability";
+import { dayList, describeSchedule, dropClosedSlotsOutsideHours, hoursLabel, keptVisitsOutsideHours, lastSlotLabel, listClosedSlots, listOpenSlots, loadDoctors, parseScheduleUpdate, replaceSchedule, setTimeOff } from "./availability";
 import { passwordsMatch, publicUser, readSession, requireRole, requireUser, signToken, type SessionUser } from "./auth";
 import { getClinicNow, getZone, toClinicIso } from "./config";
 import { db } from "./db";
@@ -67,6 +67,23 @@ async function clinicPayload() {
 function wantsJson(req: Request): boolean {
   const accept = req.get("accept") ?? "";
   return accept.includes("application/json") && !accept.includes("text/event-stream");
+}
+
+async function doctorForSession(res: Response) {
+  const user = readSession(res);
+  const doctors = await loadDoctors();
+  return doctors.find((doctor) => doctor.id === user.doctorId) ?? null;
+}
+
+async function availabilityPayload(doctor: NonNullable<Awaited<ReturnType<typeof doctorForSession>>>) {
+  const [free, closed] = await Promise.all([listOpenSlots(doctor), listClosedSlots(doctor)]);
+  return {
+    doctorName: doctor.name,
+    speciality: doctor.speciality,
+    days: describeSchedule(doctor),
+    free,
+    closed,
+  };
 }
 
 export function registerRoutes(app: Express) {
@@ -233,5 +250,73 @@ export function registerRoutes(app: Express) {
     const user = readSession(res);
     const appointments = await listAppointments({ doctorId: user.doctorId ?? "", status: "BOOKED" });
     res.json({ appointments });
+  }));
+
+  app.get("/api/doctor/availability", requireUser, requireRole("DOCTOR"), wrap(async (_req, res) => {
+    const doctor = await doctorForSession(res);
+    if (!doctor) {
+      res.status(403).json({ error: "This login is not linked to a doctor.", code: "FORBIDDEN" });
+      return;
+    }
+    res.json(await availabilityPayload(doctor));
+  }));
+
+  app.put("/api/doctor/availability", requireUser, requireRole("DOCTOR"), wrap(async (req, res) => {
+    const doctor = await doctorForSession(res);
+    if (!doctor) {
+      res.status(403).json({ error: "This login is not linked to a doctor.", code: "FORBIDDEN" });
+      return;
+    }
+    const parsed = z.object({
+      days: z.array(z.object({
+        dayOfWeek: z.number().int(),
+        start: z.string(),
+        end: z.string(),
+      })),
+    }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Send the working days with a start and end time.", code: "BAD_REQUEST" });
+      return;
+    }
+    const schedule = parseScheduleUpdate(parsed.data.days);
+    if (!schedule.ok) {
+      res.status(400).json({ error: schedule.message, code: "BAD_REQUEST" });
+      return;
+    }
+    await replaceSchedule(doctor.id, schedule.days);
+    const fresh = (await loadDoctors()).find((item) => item.id === doctor.id);
+    if (!fresh) {
+      res.status(500).json({ error: "The schedule could not be saved.", code: "SERVER" });
+      return;
+    }
+    await dropClosedSlotsOutsideHours(fresh);
+    const kept = await keptVisitsOutsideHours(fresh);
+    const message = kept.length
+      ? `Availability saved. These visits stay booked: ${kept.join("; ")}.`
+      : "Availability saved.";
+    res.json({ ...(await availabilityPayload(fresh)), kept, message });
+  }));
+
+  app.post("/api/doctor/time-off", requireUser, requireRole("DOCTOR"), wrap(async (req, res) => {
+    const doctor = await doctorForSession(res);
+    if (!doctor) {
+      res.status(403).json({ error: "This login is not linked to a doctor.", code: "FORBIDDEN" });
+      return;
+    }
+    const parsed = z.object({ startAt: z.string().min(8), closed: z.boolean() }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Choose a slot and say whether it is closed.", code: "BAD_REQUEST" });
+      return;
+    }
+    const result = await setTimeOff(doctor, parsed.data.startAt, parsed.data.closed);
+    if (!result.ok) {
+      res.status(400).json({ error: result.message, code: "BAD_REQUEST" });
+      return;
+    }
+    const fresh = (await loadDoctors()).find((item) => item.id === doctor.id) ?? doctor;
+    res.json({
+      ...(await availabilityPayload(fresh)),
+      message: parsed.data.closed ? "That time is now closed." : "That time is free again.",
+    });
   }));
 }

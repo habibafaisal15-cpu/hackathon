@@ -62,15 +62,8 @@ export async function ensurePeople() {
       update: { name: doctor.name, speciality: doctor.speciality },
     });
     doctorIds.set(doctor.name, row.id);
-    await db().schedule.deleteMany({ where: { doctorId: row.id } });
-    await db().schedule.createMany({
-      data: doctor.days.map((dayOfWeek) => ({
-        doctorId: row.id,
-        dayOfWeek,
-        startMin: doctor.startMin,
-        endMin: doctor.endMin,
-      })),
-    });
+    const scheduleCount = await db().schedule.count({ where: { doctorId: row.id } });
+    if (scheduleCount === 0) await writeDefaultSchedule(row.id, doctor);
   }
 
   const patientIds = new Map<string, string>();
@@ -137,6 +130,21 @@ export async function createFixtures() {
   }
 }
 
+async function writeDefaultSchedule(
+  doctorId: string,
+  doctor: { days: readonly number[]; startMin: number; endMin: number }
+) {
+  await db().schedule.deleteMany({ where: { doctorId } });
+  await db().schedule.createMany({
+    data: doctor.days.map((dayOfWeek) => ({
+      doctorId,
+      dayOfWeek,
+      startMin: doctor.startMin,
+      endMin: doctor.endMin,
+    })),
+  });
+}
+
 export async function resetDemoData() {
   await db().$transaction([
     db().changeLog.deleteMany(),
@@ -144,7 +152,13 @@ export async function resetDemoData() {
     db().pendingAction.deleteMany(),
     db().conversationState.deleteMany(),
     db().appointment.deleteMany(),
+    db().timeOff.deleteMany(),
   ]);
+  const doctors = await db().doctor.findMany();
+  for (const row of doctors) {
+    const template = DOCTORS.find((doctor) => doctor.email === row.email);
+    if (template) await writeDefaultSchedule(row.id, template);
+  }
   await createFixtures();
 }
 

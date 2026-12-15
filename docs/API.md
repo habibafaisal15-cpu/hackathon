@@ -15,7 +15,7 @@ Authorization: Bearer <token>
 1. Login. Email and password only. No signup, no OTP, no captcha.
 2. Patient: clinic banner, chat, and a "My appointments" panel.
 3. Reception: table of appointments, filter by doctor and date, **Reset demo data** button.
-4. Optional: a doctor screen for the three doctor logins.
+4. Doctor: that doctor's appointments, a weekly hours editor, and buttons to close or reopen a free slot.
 
 Route by `user.role`: `PATIENT`, `RECEPTION`, or `DOCTOR`.
 
@@ -175,9 +175,39 @@ Show patient, doctor, date, time, status, and `history[].summary` when it exists
 
 `POST /api/reception/reset` with an empty body. Then reload the table from `appointments` in the response. The button text must be **Reset demo data**.
 
-## Doctor (optional)
+## Doctor
 
 `GET /api/doctor/appointments` returns that doctor's bookings only.
+
+`GET /api/doctor/availability` returns this doctor's weekly hours, the free slots for the next 7 days, and any slots they have closed.
+
+```json
+{
+  "doctorName": "Dr. Nadia Rehman",
+  "speciality": "General Physician",
+  "days": [{ "dayOfWeek": 1, "day": "Monday", "start": "10:00", "end": "13:00", "lastSlot": "12:30" }],
+  "free": [{ "startAt": "2026-12-15T10:00:00+05:00", "fullLabel": "Tuesday 15 December 2026 at 10:00", "timeLabel": "10:00" }],
+  "closed": []
+}
+```
+
+`dayOfWeek` is Monday = 1 through Friday = 5. Saturday and Sunday are closed for the whole clinic.
+
+`PUT /api/doctor/availability` replaces this doctor's hours. A patient who is already booked stays booked. The reply includes `kept`, a list of those visits if they now fall outside the new hours.
+
+```json
+{ "days": [{ "dayOfWeek": 1, "start": "10:00", "end": "14:00" }, { "dayOfWeek": 3, "start": "10:00", "end": "14:00" }] }
+```
+
+Times are `HH:mm`, on the hour or half hour, between 08:00 and 20:00. Each day needs at least one hour.
+
+`POST /api/doctor/time-off` closes or reopens one free slot. `startAt` comes from `free` or `closed`.
+
+```json
+{ "startAt": "2026-12-15T10:00:00+05:00", "closed": true }
+```
+
+Send `closed: false` to make that slot free again. A slot with a patient booking cannot be closed. **Reset demo data** restores the original hours and clears closed slots.
 
 ## Errors
 

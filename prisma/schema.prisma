@@ -24,6 +24,7 @@ model Doctor {
   email        String         @unique
   schedules    Schedule[]
   appointments Appointment[]
+  timeOff      TimeOff[]
 }
 
 model Schedule {
@@ -35,6 +36,15 @@ model Schedule {
   doctor    Doctor @relation(fields: [doctorId], references: [id], onDelete: Cascade)
 
   @@unique([doctorId, dayOfWeek])
+}
+
+model TimeOff {
+  id       String @id @default(cuid())
+  doctorId String
+  startAt  String
+  doctor   Doctor @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@unique([doctorId, startAt])
 }
 
 model Patient {

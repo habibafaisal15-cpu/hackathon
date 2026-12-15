@@ -123,6 +123,15 @@ export function alreadyYoursMessage(doctorName: string, start: DateTime): string
   return `You already have that appointment with ${doctorName} on ${formatFull(start)}. Nothing was changed.`;
 }
 
+export function blockedMessage(doctorName: string, start: DateTime, offers: Offer[]): string {
+  return [
+    `${doctorName} is not available at ${formatFull(start)}. I have not booked it.`,
+    "Nearest free slots:",
+    offerBlock(offers),
+    "Tell me which one you want and I will ask you to confirm.",
+  ].join("\n");
+}
+
 export function rescheduleHistory(oldStart: DateTime): string {
   return `Rescheduled from ${oldStart.toFormat("ccc d LLL HH:mm")} by patient`;
 }

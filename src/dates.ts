@@ -48,6 +48,20 @@ const dayMonthRe = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(${monthAlt})\\s
 const monthDayRe = new RegExp(`\\b(${monthAlt})\\s+(\\d{1,2})(?:st|nd|rd|th)?\\s*(20\\d{2})?\\b`, "gi");
 const isoRe = /\b(20\d{2}-\d{2}-\d{2})\b/g;
 
+const MONTH_FIXES: [RegExp, string][] = [
+  [/\bdecemebr\b/gi, "december"],
+  [/\bdecembar\b/gi, "december"],
+  [/\bdecemeber\b/gi, "december"],
+  [/\bdecembr\b/gi, "december"],
+  [/\bdecmber\b/gi, "december"],
+  [/\bdeceber\b/gi, "december"],
+  [/\bdeccmber\b/gi, "december"],
+];
+
+function normalizeDateWords(text: string): string {
+  return MONTH_FIXES.reduce((value, [pattern, month]) => value.replace(pattern, month), text);
+}
+
 export type DateMention = {
   phrase: string;
   date: DateTime;
@@ -152,23 +166,24 @@ function findUrduDates(text: string, now: DateTime): RawMention[] {
 }
 
 export function findDateMentions(text: string, now = getClinicNow()): DateMention[] {
+  const source = normalizeDateWords(text);
   const found: RawMention[] = [];
   const phrases = new RegExp(phraseRe.source, "gi");
   let match: RegExpExecArray | null;
-  while ((match = phrases.exec(text))) {
+  while ((match = phrases.exec(source))) {
     const date = phraseToDate(match[0], now);
     if (!date) continue;
     found.push({ phrase: match[0], date, index: match.index, end: match.index + match[0].length });
   }
 
   const iso = new RegExp(isoRe.source, "g");
-  while ((match = iso.exec(text))) {
+  while ((match = iso.exec(source))) {
     const date = DateTime.fromISO(match[1], { zone: now.zone }).startOf("day");
     if (date.isValid) found.push({ phrase: match[0], date, index: match.index, end: match.index + match[0].length });
   }
 
   const dmy = new RegExp(dayMonthRe.source, "gi");
-  while ((match = dmy.exec(text))) {
+  while ((match = dmy.exec(source))) {
     const month = MONTHS[match[2].toLowerCase()];
     const year = match[3] ? Number(match[3]) : now.year;
     const date = DateTime.fromObject({ year, month, day: Number(match[1]) }, { zone: now.zone }).startOf("day");
@@ -176,18 +191,18 @@ export function findDateMentions(text: string, now = getClinicNow()): DateMentio
   }
 
   const mdy = new RegExp(monthDayRe.source, "gi");
-  while ((match = mdy.exec(text))) {
+  while ((match = mdy.exec(source))) {
     const month = MONTHS[match[1].toLowerCase()];
     const year = match[3] ? Number(match[3]) : now.year;
     const date = DateTime.fromObject({ year, month, day: Number(match[2]) }, { zone: now.zone }).startOf("day");
     if (date.isValid) found.push({ phrase: match[0], date, index: match.index, end: match.index + match[0].length });
   }
 
-  found.push(...findUrduDates(text, now));
+  found.push(...findUrduDates(source, now));
 
   return keepNonOverlapping(found).map((item) => ({
     ...item,
-    high: isHigh(text, item.index, item.end - item.index),
+    high: isHigh(source, item.index, item.end - item.index),
   }));
 }
 

@@ -31,6 +31,7 @@ test("clinic clock and relative dates", () => {
   assert.equal(day("مجھے جمعہ کو ڈاکٹر نادیہ کے ساتھ گیارہ بجے اپائنٹمنٹ بک کر دیں"), "2026-12-18");
   assert.equal(day("Book me with the dentist on Wednesday at 4"), "2026-12-16");
   assert.equal(day("Book Dr. Nadia on Saturday at 11"), "2026-12-19");
+  assert.equal(day("dr nadia at 21 decemebr 2026 at 11"), "2026-12-21");
   assert.equal(day("Dentist on Tuesday at 4"), "2026-12-15");
 });
 

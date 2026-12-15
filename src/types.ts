@@ -12,6 +12,8 @@ export type Draft = {
   action: "BOOK" | "RESCHEDULE" | "CANCEL";
   appointmentId: string | null;
   forChild: boolean;
+  doctorId?: string | null;
+  day?: string | null;
 };
 
 export type HistoryDTO = {

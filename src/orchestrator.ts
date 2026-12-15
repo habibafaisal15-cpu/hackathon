@@ -8,10 +8,10 @@ import {
   checkingStatus,
   rescheduleQuestion,
 } from "./copy";
-import { statusHoldMs } from "./config";
+import { getClinicNow, statusHoldMs } from "./config";
 import { atTime, formatFullDate, parseClinicIso, sameMoment, timeLabel } from "./format";
 import { findDateMentions, parseExplicitTime, resolveDate, resolveTime } from "./dates";
-import type { DateTime } from "luxon";
+import { DateTime } from "luxon";
 import {
   isEmergency,
   isNo,
@@ -248,9 +248,24 @@ export async function handleUserMessage(options: {
 
   const actionName = resolveAction(text, ai, mine.length);
   const choosingCancel = state.draft?.action === "CANCEL" && !state.draft.appointmentId && !state.pendingActionId;
-  const action = choosingCancel && localAction(text) === null && actionName !== "emergency" && actionName !== "privacy"
+  const fillingBook = state.draft?.action === "BOOK" && !state.draft.appointmentId && !state.pendingActionId && Boolean(state.draft.doctorId);
+  const fresh = localAction(text);
+  let action: ActionName = choosingCancel && fresh === null && actionName !== "emergency" && actionName !== "privacy"
     ? "cancel"
     : actionName;
+  if (
+    fillingBook &&
+    fresh !== "cancel" &&
+    fresh !== "reschedule" &&
+    fresh !== "list" &&
+    fresh !== "list_doctors" &&
+    action !== "emergency" &&
+    action !== "privacy" &&
+    action !== "cancel" &&
+    action !== "reschedule"
+  ) {
+    action = "book";
+  }
   if (!ai && action === "clarify") {
     const message = aiError || AI_DOWN_MESSAGE;
     return finish(message, { code: "AI_UNAVAILABLE", message });
@@ -275,7 +290,15 @@ export async function handleUserMessage(options: {
     if (fromModel.length === 1) doctor = fromModel[0];
   }
 
-  const date = resolveDate(text, ai?.dateText ?? null);
+  if (!doctor && action === "book" && state.draft?.doctorId) {
+    doctor = doctors.find((item) => item.id === state.draft?.doctorId) ?? null;
+  }
+
+  let date = resolveDate(text, ai?.dateText ?? null);
+  if (!date && action === "book" && state.draft?.day) {
+    const savedDay = DateTime.fromISO(state.draft.day, { zone: getClinicNow().zone }).startOf("day");
+    if (savedDay.isValid) date = savedDay;
+  }
   let time = resolveTime(text, ai?.timeText ?? null, Boolean(ai?.sameTime));
   const forChild = wantsChildVisit(text) || Boolean(ai?.forChild);
 
@@ -356,8 +379,14 @@ export async function handleUserMessage(options: {
 
   if (action === "book") {
     if (!doctor) return finish(`Which doctor should I book? ${DOCTOR_MENU}`);
-    if (!date) return finish(`Which day should I book with ${doctor.name}?`);
-    if (!time || time.same) return finish(`What time on ${formatFullDate(date)}? Appointments are every 30 minutes.`);
+    if (!date) {
+      await rememberBooking(options.patientId, doctor.id, null, forChild);
+      return finish(`Which day should I book with ${doctor.name}?`);
+    }
+    if (!time || time.same) {
+      await rememberBooking(options.patientId, doctor.id, date.toISODate(), forChild);
+      return finish(`What time on ${formatFullDate(date)}? Appointments are every 30 minutes.`);
+    }
     const start = atTime(date, time.hour, time.minute);
     show(checkingStatus(doctor.name, date));
     const child = forChild;
@@ -431,6 +460,14 @@ export function pickAppointment<T extends VisitChoice>(
   }
   if (index !== null && pool[index]) return pool[index];
   return "ambiguous";
+}
+
+async function rememberBooking(patientId: string, doctorId: string, day: string | null, forChild: boolean) {
+  await saveConversation(patientId, {
+    pendingActionId: null,
+    offers: [],
+    draft: { action: "BOOK", appointmentId: null, forChild, doctorId, day },
+  });
 }
 
 async function rememberChoice(patientId: string, action: "cancel" | "reschedule") {

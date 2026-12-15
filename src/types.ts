@@ -31,6 +31,8 @@ export type AppointmentDTO = {
   patientId: string;
   patientName: string;
   patientLabel: string;
+  phone: string | null;
+  walkIn: boolean;
   doctorId: string;
   doctorName: string;
   speciality: string;

@@ -50,6 +50,7 @@ model TimeOff {
 model Patient {
   id           String        @id @default(cuid())
   name         String
+  phone        String?
   appointments Appointment[]
 }
 
@@ -61,6 +62,7 @@ model Appointment {
   status    String
   reason    String?
   forChild  Boolean @default(false)
+  walkIn    Boolean @default(false)
   createdAt String
   updatedAt String
   doctor    Doctor  @relation(fields: [doctorId], references: [id])

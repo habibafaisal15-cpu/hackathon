@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseIntent } from "../src/ai";
 import { parseScheduleUpdate } from "../src/availability";
-import { cleanWalkInName } from "../src/service";
+import { cleanWalkInName, cleanWalkInPhone } from "../src/service";
 import { getClinicNow } from "../src/config";
 import { resolveDate, resolveTime } from "../src/dates";
 import { isEmergency, isNo, isPrivacyAttack, isYes } from "../src/rules";
@@ -82,6 +82,10 @@ test("a walk-in name is a person's name", () => {
   if (cleaned.ok) assert.equal(cleaned.name, "Sara Ali");
   assert.equal(cleanWalkInName("Sara123").ok, false);
   assert.equal(cleanWalkInName("A").ok, false);
+  const phone = cleanWalkInPhone("0300 123-4567");
+  assert.equal(phone.ok, true);
+  if (phone.ok) assert.equal(phone.phone, "03001234567");
+  assert.equal(cleanWalkInPhone("abc").ok, false);
 });
 
 test("a doctor schedule stays on weekdays and 30-minute hours", () => {

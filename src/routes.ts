@@ -262,16 +262,18 @@ export function registerRoutes(app: Express) {
   app.post("/api/reception/walk-in", requireUser, requireRole("RECEPTION"), wrap(async (req, res) => {
     const parsed = z.object({
       name: z.string(),
+      phone: z.string(),
       doctorId: z.string().min(1),
       startAt: z.string().min(8),
       forChild: z.boolean().optional(),
     }).safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ error: "Enter the patient's name, doctor, and a free time.", code: "BAD_REQUEST" });
+      res.status(400).json({ error: "Enter the patient's name, phone, doctor, and a free time.", code: "BAD_REQUEST" });
       return;
     }
     const result = await bookWalkIn({
       name: parsed.data.name,
+      phone: parsed.data.phone,
       doctorId: parsed.data.doctorId,
       startAt: parsed.data.startAt,
       forChild: parsed.data.forChild ?? false,

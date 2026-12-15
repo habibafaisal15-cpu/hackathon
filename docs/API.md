@@ -83,6 +83,8 @@ Replace the panel with `appointments` from this call, and also from every chat r
   "id": "…",
   "patientName": "Bilal Hassan",
   "patientLabel": "Bilal Hassan",
+  "phone": null,
+  "walkIn": false,
   "doctorName": "Dr. Nadia Rehman",
   "speciality": "General Physician",
   "fullLabel": "Thursday 17 December 2026 at 11:00",
@@ -171,19 +173,38 @@ The patient can also type "Yes", "Haan", "No, leave it", or "11:30 is fine" into
 
 `date` is `YYYY-MM-DD`. Leave a filter off to skip it. Default status is booked rows only.
 
-Show patient, doctor, date, time, status, and `history[].summary` when it exists.
+Show patient, doctor, date, time, status, and `history[].summary` when it exists. Every row includes `walkIn` and `phone`. A chat booking has `walkIn: false` and usually `phone: null`. A walk-in has `walkIn: true` and the phone reception entered.
 
 `GET /api/reception/slots?doctorId=<id>` returns that doctor's free slots for the next 7 days. Use these `startAt` values in the walk-in form. Do not invent times in the browser.
 
 `POST /api/reception/walk-in` books a person who is at the desk. This saves immediately. It does not go through the patient chat.
 
 ```json
-{ "name": "Sara Ali", "doctorId": "<id>", "startAt": "<free.startAt>", "forChild": false }
+{
+  "name": "Sara Ali",
+  "phone": "03001234567",
+  "doctorId": "<id>",
+  "startAt": "<free.startAt>",
+  "forChild": false
+}
 ```
 
-`forChild` is optional. A successful reply is `{ "ok": true, "message", "appointment", "appointments" }`. Reload the table from `appointments`. If the slot is taken, closed, in the past, or outside that doctor's hours, the API returns `400` with `error` and `offers`. Show `error` and let reception pick one of `offers`.
+`name`, `phone`, `doctorId`, and `startAt` are required. `forChild` is optional. `phone` is digits, optionally starting with `+`, with spaces or dashes allowed. A successful reply creates the visit immediately:
 
-The name is the patient's name only. Matching an existing patient reuses that record. A new name is stored as a walk-in and has no login. **Reset demo data** removes those extra patients.
+```json
+{
+  "ok": true,
+  "message": "Walk-in booked. Sara Ali with Dr. Nadia Rehman is on Tuesday 15 December 2026 at 10:00.",
+  "patientCreated": true,
+  "patient": { "id": "…", "name": "Sara Ali", "phone": "03001234567" },
+  "appointment": { "walkIn": true, "phone": "03001234567" },
+  "appointments": []
+}
+```
+
+`patientCreated` is true when this call inserted a new patient. It is false when the name already existed; that record is reused and its phone is updated. A new patient has no login. The saved appointment has `walkIn: true`. The same flag is on every item in `appointments`, which is the list to reload in the reception table. `GET /api/reception/appointments` returns that same appointment shape, so a walk-in row is `walkIn: true` there too.
+
+If the slot is taken, closed, in the past, or outside that doctor's hours, the API returns `400` with `error` and `offers`. Show `error` and let reception pick one of `offers`. **Reset demo data** removes patients who were created only as walk-ins.
 
 `POST /api/reception/reset` with an empty body. Then reload the table from `appointments` in the response. The button text must be **Reset demo data**.
 

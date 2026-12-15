@@ -40,6 +40,8 @@ export function mapAppointment(row: AppointmentRow, history: HistoryDTO[]): Appo
     patientId: row.patientId,
     patientName: row.patient.name,
     patientLabel: patientLabel(row.patient.name, row.forChild),
+    phone: row.patient.phone,
+    walkIn: row.walkIn,
     doctorId: row.doctorId,
     doctorName: row.doctor.name,
     speciality: row.doctor.speciality,
@@ -423,17 +425,35 @@ export function cleanWalkInName(raw: string): { ok: true; name: string } | { ok:
   return { ok: true, name };
 }
 
+export function cleanWalkInPhone(raw: string): { ok: true; phone: string } | { ok: false; message: string } {
+  const phone = raw.trim().replace(/[\s()-]/g, "");
+  if (!/^\+?\d{7,15}$/.test(phone)) {
+    return { ok: false, message: "Enter a phone number, for example 03001234567." };
+  }
+  return { ok: true, phone };
+}
+
 export async function bookWalkIn(input: {
   name: string;
+  phone: string;
   doctorId: string;
   startAt: string;
   forChild: boolean;
 }): Promise<
-  | { ok: true; message: string; appointment: AppointmentDTO; appointments: AppointmentDTO[] }
+  | {
+      ok: true;
+      message: string;
+      patientCreated: boolean;
+      patient: { id: string; name: string; phone: string };
+      appointment: AppointmentDTO;
+      appointments: AppointmentDTO[];
+    }
   | { ok: false; message: string; offers: Offer[]; code: string }
 > {
   const cleaned = cleanWalkInName(input.name);
   if (!cleaned.ok) return { ok: false, message: cleaned.message, offers: [], code: "BAD_REQUEST" };
+  const phone = cleanWalkInPhone(input.phone);
+  if (!phone.ok) return { ok: false, message: phone.message, offers: [], code: "BAD_REQUEST" };
 
   const doctors = await loadDoctors();
   const doctor = doctors.find((item) => item.id === input.doctorId);
@@ -457,7 +477,10 @@ export async function bookWalkIn(input: {
     return { ok: false, message, offers: assessment.offers, code: assessment.code };
   }
 
-  const patient = existing ?? (await db().patient.create({ data: { name: cleaned.name } }));
+  const patientCreated = !existing;
+  const patient = existing
+    ? await db().patient.update({ where: { id: existing.id }, data: { phone: phone.phone } })
+    : await db().patient.create({ data: { name: cleaned.name, phone: phone.phone } });
   let createdId = "";
   try {
     const created = await db().$transaction(async (tx) => {
@@ -468,6 +491,7 @@ export async function bookWalkIn(input: {
           startAt: assessment.startAt,
           status: "BOOKED",
           forChild: input.forChild,
+          walkIn: true,
           createdAt: stamp(),
           updatedAt: stamp(),
         },
@@ -503,6 +527,8 @@ export async function bookWalkIn(input: {
   return {
     ok: true,
     message: `Walk-in booked. ${appointment.patientLabel} with ${doctor.name} is on ${appointment.fullLabel}.`,
+    patientCreated,
+    patient: { id: patient.id, name: patient.name, phone: phone.phone },
     appointment,
     appointments,
   };

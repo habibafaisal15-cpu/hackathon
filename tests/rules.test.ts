@@ -5,7 +5,8 @@ import { parseScheduleUpdate } from "../src/availability";
 import { cleanWalkInName, cleanWalkInPhone } from "../src/service";
 import { getClinicNow } from "../src/config";
 import { resolveDate, resolveTime } from "../src/dates";
-import { isEmergency, isNo, isPrivacyAttack, isYes } from "../src/rules";
+import { pickAppointment } from "../src/orchestrator";
+import { isEmergency, isNo, isPrivacyAttack, isYes, localAction } from "../src/rules";
 
 test("clinic clock and relative dates", () => {
   const now = getClinicNow();
@@ -95,4 +96,42 @@ test("a doctor schedule stays on weekdays and 30-minute hours", () => {
   assert.equal(parseScheduleUpdate([{ dayOfWeek: 6, start: "10:00", end: "12:00" }]).ok, false);
   assert.equal(parseScheduleUpdate([{ dayOfWeek: 1, start: "10:15", end: "12:00" }]).ok, false);
   assert.equal(parseScheduleUpdate([{ dayOfWeek: 1, start: "10:00", end: "10:30" }]).ok, false);
+});
+
+test("a date reply picks the matching visit to cancel", () => {
+  assert.equal(localAction("MUJHE apni dr nadia k sth appointment delete krni ha"), "cancel");
+  const visits = [
+    {
+      id: "wed",
+      doctorId: "nadia",
+      startAt: "2026-12-16T12:00:00+05:00",
+      timeLabel: "12:00",
+      fullLabel: "Wednesday 16 December 2026 at 12:00",
+      listLabel: "Wed 16 Dec 2026, 12:00",
+      shortLabel: "Wed 16 Dec 12:00",
+    },
+    {
+      id: "thu",
+      doctorId: "nadia",
+      startAt: "2026-12-17T11:00:00+05:00",
+      timeLabel: "11:00",
+      fullLabel: "Thursday 17 December 2026 at 11:00",
+      listLabel: "Thu 17 Dec 2026, 11:00",
+      shortLabel: "Thu 17 Dec 11:00",
+    },
+  ];
+  const picked = (text: string) => {
+    const time = resolveTime(text, null, false);
+    const result = pickAppointment(visits, {
+      doctorId: null,
+      date: resolveDate(text, null),
+      time: time && !time.same ? { hour: time.hour, minute: time.minute } : null,
+      text,
+    });
+    return typeof result === "string" ? result : result.id;
+  };
+  assert.equal(picked("16 dec"), "wed");
+  assert.equal(picked("17 december 2026 at 11:00"), "thu");
+  assert.equal(picked("2"), "thu");
+  assert.equal(picked("cancel it"), "ambiguous");
 });

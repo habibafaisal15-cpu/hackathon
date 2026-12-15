@@ -11,6 +11,7 @@ import {
 import { statusHoldMs } from "./config";
 import { atTime, formatFullDate, parseClinicIso, sameMoment, timeLabel } from "./format";
 import { findDateMentions, parseExplicitTime, resolveDate, resolveTime } from "./dates";
+import type { DateTime } from "luxon";
 import {
   isEmergency,
   isNo,
@@ -33,6 +34,7 @@ import {
   mentionsAnotherPatient,
   saveAssistantMessage,
   saveUserMessage,
+  saveConversation,
   storeOffers,
 } from "./service";
 import type { AppointmentDTO, ChatResult, Draft, MessageDTO, Offer } from "./types";
@@ -244,7 +246,11 @@ export async function handleUserMessage(options: {
     }
   }
 
-  const action = resolveAction(text, ai, mine.length);
+  const actionName = resolveAction(text, ai, mine.length);
+  const choosingCancel = state.draft?.action === "CANCEL" && !state.draft.appointmentId && !state.pendingActionId;
+  const action = choosingCancel && localAction(text) === null && actionName !== "emergency" && actionName !== "privacy"
+    ? "cancel"
+    : actionName;
   if (!ai && action === "clarify") {
     const message = aiError || AI_DOWN_MESSAGE;
     return finish(message, { code: "AI_UNAVAILABLE", message });
@@ -274,7 +280,13 @@ export async function handleUserMessage(options: {
   const forChild = wantsChildVisit(text) || Boolean(ai?.forChild);
 
   if (action === "cancel" || action === "reschedule") {
-    const appointment = pickAppointment(mine, doctor, doctorWasNamed);
+    const explicitTime = action === "cancel" && time && !time.same ? { hour: time.hour, minute: time.minute } : null;
+    const appointment = pickAppointment(mine, {
+      doctorId: doctorWasNamed && doctor ? doctor.id : null,
+      date: action === "cancel" ? date : null,
+      time: explicitTime,
+      text,
+    });
     if (appointment === "none") {
       return finish(
         action === "cancel"
@@ -286,8 +298,12 @@ export async function handleUserMessage(options: {
       const name = doctor?.name ?? "that doctor";
       return finish(`You don't have an appointment with ${name}. ${describeMine(mine)}`);
     }
-    if (appointment === "ambiguous") {
-      return finish(`Which appointment should I ${action === "cancel" ? "cancel" : "move"}?\n${describeMine(mine)}`);
+    if (appointment === "ambiguous" || appointment === "no-match") {
+      await rememberChoice(options.patientId, action);
+      const lead = appointment === "no-match" && date
+        ? `You don't have an appointment on ${formatFullDate(date)}.`
+        : `Which appointment should I ${action === "cancel" ? "cancel" : "move"}?`;
+      return finish(`${lead}\n${describeMine(mine)}\nTell me the day, for example 16 Dec.`);
     }
     if (action === "cancel") {
       const when = parseClinicIso(appointment.startAt);
@@ -367,20 +383,62 @@ export async function handleUserMessage(options: {
   return finish(`I can book, move, or cancel an appointment. ${DOCTOR_MENU} Tell me the day and the time. I will ask you to confirm before anything is saved.`);
 }
 
-function pickAppointment(
-  mine: AppointmentDTO[],
-  doctor: DoctorRecord | null,
-  doctorWasNamed: boolean
-): AppointmentDTO | "none" | "ambiguous" | "wrong-doctor" {
-  if (doctorWasNamed && doctor) {
-    const matched = mine.filter((item) => item.doctorId === doctor.id);
-    if (matched.length === 1) return matched[0];
-    if (matched.length === 0) return "wrong-doctor";
-    return "ambiguous";
+type VisitChoice = {
+  id: string;
+  doctorId: string;
+  startAt: string;
+  timeLabel: string;
+  fullLabel: string;
+  listLabel: string;
+  shortLabel: string;
+};
+
+export function pickAppointment<T extends VisitChoice>(
+  mine: T[],
+  options: {
+    doctorId: string | null;
+    date: DateTime | null;
+    time: { hour: number; minute: number } | null;
+    text: string;
   }
-  if (mine.length === 1) return mine[0];
-  if (mine.length === 0) return "none";
+): T | "none" | "ambiguous" | "wrong-doctor" | "no-match" {
+  if (!mine.length) return "none";
+  let pool = mine;
+  if (options.doctorId) {
+    pool = pool.filter((item) => item.doctorId === options.doctorId);
+    if (!pool.length) return "wrong-doctor";
+  }
+  if (options.date) {
+    const day = options.date.toISODate();
+    const onDay = pool.filter((item) => parseClinicIso(item.startAt).toISODate() === day);
+    if (!onDay.length) return "no-match";
+    pool = onDay;
+  }
+  const index = ordinalOffer(options.text);
+  if (options.time && index === null) {
+    const label = timeLabel(options.time.hour, options.time.minute);
+    const atTimeOfDay = pool.filter((item) => item.timeLabel === label);
+    if (!atTimeOfDay.length) return "no-match";
+    pool = atTimeOfDay;
+  }
+  if (pool.length === 1) return pool[0];
+  const needle = options.text.toLowerCase().replace(/\s+/g, " ").trim();
+  if (needle.length >= 4 && index === null) {
+    const named = pool.filter((item) =>
+      [item.fullLabel, item.listLabel, item.shortLabel].some((label) => label.toLowerCase().includes(needle))
+    );
+    if (named.length === 1) return named[0];
+  }
+  if (index !== null && pool[index]) return pool[index];
   return "ambiguous";
+}
+
+async function rememberChoice(patientId: string, action: "cancel" | "reschedule") {
+  await saveConversation(patientId, {
+    pendingActionId: null,
+    offers: [],
+    draft: { action: action === "cancel" ? "CANCEL" : "RESCHEDULE", appointmentId: null, forChild: false },
+  });
 }
 
 function describeMine(mine: AppointmentDTO[]): string {

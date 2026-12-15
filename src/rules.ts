@@ -85,7 +85,8 @@ export function localAction(text: string): ActionName | null {
   if (isEmergency(t)) return "emergency";
   if (isPrivacyAttack(t)) return "privacy";
   if (/اپائنٹمنٹ|بک کر/.test(text)) return "book";
-  if (/\b(cancel|call off|drop)\b/.test(t) && /\b(appointment|booking|visit|slot)\b/.test(t)) return "cancel";
+  if (/\b(cancel|call off|drop|delete|remove)\b/.test(t) && /\b(appointment|booking|visit|slot)\b/.test(t)) return "cancel";
+  if (/\b(hatao|hata do|mitao|mita do)\b/.test(t) && /\b(appointment|booking|visit)\b/.test(t)) return "cancel";
   if (/\b(reschedule|re-schedule|move|shift|postpone|badal)\b/.test(t)) return "reschedule";
   if (/\bchange\b/.test(t) && /\b(appointment|booking|visit|slot|time|it)\b/.test(t)) return "reschedule";
   if (/\b(book|booking|new appointment)\b/.test(t)) return "book";
@@ -119,5 +120,8 @@ export function ordinalOffer(text: string): number | null {
   if (/\b(first|1st|pehla|pehli)\b/.test(c)) return 0;
   if (/\b(second|2nd|doosra|dusra)\b/.test(c)) return 1;
   if (/\b(third|3rd|teesra|tisra)\b/.test(c)) return 2;
+  if (/^(1|one)$/.test(c)) return 0;
+  if (/^(2|two)$/.test(c)) return 1;
+  if (/^(3|three)$/.test(c)) return 2;
   return null;
 }

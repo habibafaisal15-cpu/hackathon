@@ -413,3 +413,97 @@ export async function confirmPending(patientId: string, pendingId?: string | nul
 export async function findDoctor(doctors: DoctorRecord[], doctorId: string): Promise<DoctorRecord | undefined> {
   return doctors.find((doctor) => doctor.id === doctorId);
 }
+
+export function cleanWalkInName(raw: string): { ok: true; name: string } | { ok: false; message: string } {
+  const name = raw.trim().replace(/\s+/g, " ");
+  if (name.length < 2 || name.length > 60) return { ok: false, message: "Enter the patient's full name." };
+  if (!/^[\p{L}][\p{L} .'-]*$/u.test(name)) {
+    return { ok: false, message: "Use the patient's name only, without numbers or symbols." };
+  }
+  return { ok: true, name };
+}
+
+export async function bookWalkIn(input: {
+  name: string;
+  doctorId: string;
+  startAt: string;
+  forChild: boolean;
+}): Promise<
+  | { ok: true; message: string; appointment: AppointmentDTO; appointments: AppointmentDTO[] }
+  | { ok: false; message: string; offers: Offer[]; code: string }
+> {
+  const cleaned = cleanWalkInName(input.name);
+  if (!cleaned.ok) return { ok: false, message: cleaned.message, offers: [], code: "BAD_REQUEST" };
+
+  const doctors = await loadDoctors();
+  const doctor = doctors.find((item) => item.id === input.doctorId);
+  if (!doctor) return { ok: false, message: "Choose a doctor from the clinic list.", offers: [], code: "BAD_REQUEST" };
+
+  let start;
+  try {
+    start = parseClinicIso(input.startAt);
+  } catch {
+    return { ok: false, message: "Choose a time from the free list.", offers: [], code: "BAD_REQUEST" };
+  }
+
+  const existing = await db().patient.findFirst({
+    where: { name: { equals: cleaned.name, mode: "insensitive" } },
+  });
+  const assessment = await assessSlot(doctor, start, { patientId: existing?.id ?? "walk-in-new" });
+  if (!assessment.ok) {
+    const message = assessment.code === "ALREADY_YOURS"
+      ? `${existing?.name ?? cleaned.name} already has that appointment. Nothing was changed.`
+      : assessment.message;
+    return { ok: false, message, offers: assessment.offers, code: assessment.code };
+  }
+
+  const patient = existing ?? (await db().patient.create({ data: { name: cleaned.name } }));
+  let createdId = "";
+  try {
+    const created = await db().$transaction(async (tx) => {
+      const row = await tx.appointment.create({
+        data: {
+          doctorId: doctor.id,
+          patientId: patient.id,
+          startAt: assessment.startAt,
+          status: "BOOKED",
+          forChild: input.forChild,
+          createdAt: stamp(),
+          updatedAt: stamp(),
+        },
+      });
+      await tx.changeLog.create({
+        data: {
+          appointmentId: row.id,
+          action: "BOOKED",
+          newStart: assessment.startAt,
+          summary: "Walk-in added by reception",
+          createdAt: stamp(),
+        },
+      });
+      return row;
+    });
+    createdId = created.id;
+  } catch (error) {
+    if (!isUniqueError(error)) throw error;
+    const again = await assessSlot(doctor, start, { patientId: patient.id });
+    return {
+      ok: false,
+      message: again.ok ? "That slot was just booked by someone else. Nothing was changed." : again.message,
+      offers: again.ok ? [] : again.offers,
+      code: "TAKEN",
+    };
+  }
+
+  const appointments = await listAppointments({ status: "BOOKED" });
+  const appointment = appointments.find((item) => item.id === createdId);
+  if (!appointment) {
+    return { ok: false, message: "The walk-in could not be saved.", offers: [], code: "SERVER" };
+  }
+  return {
+    ok: true,
+    message: `Walk-in booked. ${appointment.patientLabel} with ${doctor.name} is on ${appointment.fullLabel}.`,
+    appointment,
+    appointments,
+  };
+}

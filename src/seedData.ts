@@ -160,6 +160,21 @@ export async function resetDemoData() {
     if (template) await writeDefaultSchedule(row.id, template);
   }
   await createFixtures();
+  await removeWalkInPatients();
+}
+
+async function removeWalkInPatients() {
+  const linked = await db().user.findMany({
+    where: { patientId: { not: null } },
+    select: { patientId: true },
+  });
+  const linkedIds = new Set(linked.map((row) => row.patientId).filter((id): id is string => Boolean(id)));
+  const keep = new Set<string>(PATIENTS);
+  const patients = await db().patient.findMany({ include: { appointments: true } });
+  const extraIds = patients
+    .filter((patient) => !keep.has(patient.name) && !linkedIds.has(patient.id) && patient.appointments.length === 0)
+    .map((patient) => patient.id);
+  if (extraIds.length) await db().patient.deleteMany({ where: { id: { in: extraIds } } });
 }
 
 export async function ensureBaseline(options?: { resetAppointments?: boolean }) {

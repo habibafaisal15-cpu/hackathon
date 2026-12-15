@@ -14,7 +14,7 @@ Authorization: Bearer <token>
 
 1. Login. Email and password only. No signup, no OTP, no captcha.
 2. Patient: clinic banner, chat, and a "My appointments" panel.
-3. Reception: table of appointments, filter by doctor and date, **Reset demo data** button.
+3. Reception: table of appointments, filter by doctor and date, a walk-in form, and a **Reset demo data** button.
 4. Doctor: that doctor's appointments, a weekly hours editor, and buttons to close or reopen a free slot.
 
 Route by `user.role`: `PATIENT`, `RECEPTION`, or `DOCTOR`.
@@ -172,6 +172,18 @@ The patient can also type "Yes", "Haan", "No, leave it", or "11:30 is fine" into
 `date` is `YYYY-MM-DD`. Leave a filter off to skip it. Default status is booked rows only.
 
 Show patient, doctor, date, time, status, and `history[].summary` when it exists.
+
+`GET /api/reception/slots?doctorId=<id>` returns that doctor's free slots for the next 7 days. Use these `startAt` values in the walk-in form. Do not invent times in the browser.
+
+`POST /api/reception/walk-in` books a person who is at the desk. This saves immediately. It does not go through the patient chat.
+
+```json
+{ "name": "Sara Ali", "doctorId": "<id>", "startAt": "<free.startAt>", "forChild": false }
+```
+
+`forChild` is optional. A successful reply is `{ "ok": true, "message", "appointment", "appointments" }`. Reload the table from `appointments`. If the slot is taken, closed, in the past, or outside that doctor's hours, the API returns `400` with `error` and `offers`. Show `error` and let reception pick one of `offers`.
+
+The name is the patient's name only. Matching an existing patient reuses that record. A new name is stored as a walk-in and has no login. **Reset demo data** removes those extra patients.
 
 `POST /api/reception/reset` with an empty body. Then reload the table from `appointments` in the response. The button text must be **Reset demo data**.
 

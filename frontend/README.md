@@ -9,6 +9,7 @@ Read [docs/API.md](../docs/API.md) before writing screens. In particular:
 - Show Confirm and Cancel only from `pending`. Show offered times from `offers`.
 - Refresh "My appointments" from the chat result.
 - The reception screen needs a **Reset demo data** button that calls `POST /api/reception/reset`.
+- Reception adds a walk-in with `GET /api/reception/slots?doctorId=` and `POST /api/reception/walk-in`. Book only a `startAt` from `free`.
 
 Start the API with `npm run dev` in the project root (port 3001), then point this app at `http://localhost:3001`.
 

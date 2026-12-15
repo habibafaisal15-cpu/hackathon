@@ -8,7 +8,7 @@ import { db } from "./db";
 import { formatBanner, hm } from "./format";
 import { chooseOfferedSlot, confirmFromPatient, declineFromPatient, handleUserMessage } from "./orchestrator";
 import { resetDemoData } from "./seedData";
-import { currentPending, getState, listAppointments, listMessages } from "./service";
+import { bookWalkIn, currentPending, getState, listAppointments, listMessages } from "./service";
 
 const DAY = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
@@ -238,6 +238,49 @@ export function registerRoutes(app: Express) {
     }
     const appointments = await listAppointments({ date, doctorId, status });
     res.json({ appointments });
+  }));
+
+  app.get("/api/reception/slots", requireUser, requireRole("RECEPTION"), wrap(async (req, res) => {
+    const doctorId = typeof req.query.doctorId === "string" ? req.query.doctorId : "";
+    if (!doctorId) {
+      res.status(400).json({ error: "Choose a doctor first.", code: "BAD_REQUEST" });
+      return;
+    }
+    const doctor = (await loadDoctors()).find((item) => item.id === doctorId);
+    if (!doctor) {
+      res.status(400).json({ error: "Choose a doctor from the clinic list.", code: "BAD_REQUEST" });
+      return;
+    }
+    res.json({
+      doctorId: doctor.id,
+      doctorName: doctor.name,
+      speciality: doctor.speciality,
+      free: await listOpenSlots(doctor),
+    });
+  }));
+
+  app.post("/api/reception/walk-in", requireUser, requireRole("RECEPTION"), wrap(async (req, res) => {
+    const parsed = z.object({
+      name: z.string(),
+      doctorId: z.string().min(1),
+      startAt: z.string().min(8),
+      forChild: z.boolean().optional(),
+    }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Enter the patient's name, doctor, and a free time.", code: "BAD_REQUEST" });
+      return;
+    }
+    const result = await bookWalkIn({
+      name: parsed.data.name,
+      doctorId: parsed.data.doctorId,
+      startAt: parsed.data.startAt,
+      forChild: parsed.data.forChild ?? false,
+    });
+    if (!result.ok) {
+      res.status(400).json({ error: result.message, code: result.code, offers: result.offers });
+      return;
+    }
+    res.json(result);
   }));
 
   app.post("/api/reception/reset", requireUser, requireRole("RECEPTION"), wrap(async (_req, res) => {

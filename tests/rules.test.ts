@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseIntent } from "../src/ai";
 import { parseScheduleUpdate } from "../src/availability";
+import { cleanWalkInName } from "../src/service";
 import { getClinicNow } from "../src/config";
 import { resolveDate, resolveTime } from "../src/dates";
 import { isEmergency, isNo, isPrivacyAttack, isYes } from "../src/rules";
@@ -73,6 +74,14 @@ test("model JSON is only an intent, even inside a code fence", () => {
   assert.equal(intent.action, "reschedule");
   assert.equal(intent.dateText, "Friday");
   assert.equal(intent.sameTime, true);
+});
+
+test("a walk-in name is a person's name", () => {
+  const cleaned = cleanWalkInName("  Sara   Ali ");
+  assert.equal(cleaned.ok, true);
+  if (cleaned.ok) assert.equal(cleaned.name, "Sara Ali");
+  assert.equal(cleanWalkInName("Sara123").ok, false);
+  assert.equal(cleanWalkInName("A").ok, false);
 });
 
 test("a doctor schedule stays on weekdays and 30-minute hours", () => {

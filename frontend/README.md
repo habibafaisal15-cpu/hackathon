@@ -1,0 +1,13 @@
+# Frontend
+
+Build the clinic UI here. The API is already running from the project root.
+
+Read [docs/API.md](../docs/API.md) before writing screens. In particular:
+
+- Show the clinic banner from `GET /api/clinic`. Do not use the computer's date.
+- Read `POST /api/chat` as a stream and show the progress sentence while the request is still running.
+- Show Confirm and Cancel only from `pending`. Show offered times from `offers`.
+- Refresh "My appointments" from the chat result.
+- The reception screen needs a **Reset demo data** button that calls `POST /api/reception/reset`.
+
+Start the API with `npm run dev` in the project root (port 3001), then point this app at `http://localhost:3001`.

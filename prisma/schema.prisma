@@ -1,0 +1,104 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String  @id @default(cuid())
+  email        String  @unique
+  passwordHash String
+  name         String
+  role         String
+  patientId    String?
+  doctorId     String?
+}
+
+model Doctor {
+  id           String         @id @default(cuid())
+  name         String
+  speciality   String
+  email        String         @unique
+  schedules    Schedule[]
+  appointments Appointment[]
+}
+
+model Schedule {
+  id        String @id @default(cuid())
+  doctorId  String
+  dayOfWeek Int
+  startMin  Int
+  endMin    Int
+  doctor    Doctor @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@unique([doctorId, dayOfWeek])
+}
+
+model Patient {
+  id           String        @id @default(cuid())
+  name         String
+  appointments Appointment[]
+}
+
+model Appointment {
+  id        String  @id @default(cuid())
+  doctorId  String
+  patientId String
+  startAt   String
+  status    String
+  reason    String?
+  forChild  Boolean @default(false)
+  createdAt String
+  updatedAt String
+  doctor    Doctor  @relation(fields: [doctorId], references: [id])
+  patient   Patient @relation(fields: [patientId], references: [id])
+
+  @@index([patientId, status])
+  @@index([doctorId, status])
+}
+
+model ChangeLog {
+  id            String  @id @default(cuid())
+  appointmentId String
+  action        String
+  oldStart      String?
+  newStart      String?
+  summary       String
+  createdAt     String
+
+  @@index([appointmentId])
+}
+
+model ChatMessage {
+  id        String @id @default(cuid())
+  patientId String
+  role      String
+  content   String
+  createdAt String
+
+  @@index([patientId, createdAt])
+}
+
+model PendingAction {
+  id            String  @id @default(cuid())
+  patientId     String
+  type          String
+  appointmentId String?
+  doctorId      String
+  startAt       String?
+  forChild      Boolean @default(false)
+  summary       String
+  createdAt     String
+
+  @@index([patientId])
+}
+
+model ConversationState {
+  patientId       String  @id
+  pendingActionId String?
+  offersJson      String  @default("[]")
+  draftJson       String?
+}

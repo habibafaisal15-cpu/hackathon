@@ -1,5 +1,4 @@
 import { execSync } from "node:child_process";
-import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import assert from "node:assert/strict";
@@ -17,7 +16,7 @@ let app: ReturnType<typeof createApp>;
 let chain = Promise.resolve();
 
 function serial(name: string, fn: () => Promise<void>) {
-  test(name, { timeout: 30000 }, async () => {
+  test(name, { timeout: 90000 }, async () => {
     const previous = chain;
     let release = () => {};
     chain = new Promise<void>((resolve) => {
@@ -64,9 +63,15 @@ function bookedAt(rows: AppointmentDTO[], doctorName: string, day: string, time:
 
 before(async () => {
   const dbUrl = process.env.DATABASE_URL ?? "";
-  assert.match(dbUrl, /test\.db/);
-  const file = dbUrl.replace(/^file:/, "");
-  for (const suffix of ["", "-journal", "-wal", "-shm"]) fs.rmSync(file + suffix, { force: true });
+  assert.match(dbUrl, /hackathon_test/);
+  const admin = new URL(dbUrl);
+  admin.searchParams.delete("schema");
+  execSync("npx prisma db execute --stdin", {
+    cwd: root,
+    env: { ...process.env, DATABASE_URL: admin.toString() },
+    input: "CREATE SCHEMA IF NOT EXISTS hackathon_test;",
+    stdio: ["pipe", "inherit", "inherit"],
+  });
   execSync("npx prisma db push --skip-generate --accept-data-loss", {
     cwd: root,
     env: process.env,

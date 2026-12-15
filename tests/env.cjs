@@ -1,7 +1,19 @@
+const fs = require("fs");
 const path = require("path");
 
-const dbFile = path.join(__dirname, "..", "prisma", "test.db").replace(/\\/g, "/");
-process.env.DATABASE_URL = "file:" + dbFile;
+function databaseUrl() {
+  const envPath = path.join(__dirname, "..", ".env");
+  const text = fs.readFileSync(envPath, "utf8");
+  const line = text.split(/\r?\n/).find((item) => item.startsWith("DATABASE_URL="));
+  if (!line) throw new Error("Add DATABASE_URL to .env before running tests.");
+  const value = line.slice("DATABASE_URL=".length).trim().replace(/^"|"$/g, "");
+  const url = new URL(value);
+  url.searchParams.set("schema", "hackathon_test");
+  if (!url.searchParams.has("sslmode")) url.searchParams.set("sslmode", "require");
+  return url.toString();
+}
+
+process.env.DATABASE_URL = databaseUrl();
 process.env.JWT_SECRET = "test-jwt-secret";
 process.env.CLINIC_TODAY = "2026-12-15";
 process.env.CLINIC_NOW_TIME = "09:00";

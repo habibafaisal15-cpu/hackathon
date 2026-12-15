@@ -13,14 +13,15 @@ The clinic clock is Tuesday 15 December 2026, 09:00, Asia/Karachi. Change it in 
   - FA24-ELC-026 Sheeza Mehmood
   - FA23-BCS-007 Maseera Arshad
 - University: (fill in)
-- Live demo: (fill in after deploy)
+- Live demo: https://aiclinic-frontend.vercel.app/
+- API: https://shifacare-api-production.up.railway.app/
 - Demo video: (fill in)
 - GitHub: https://github.com/Maseera14/The-Algorithmists
 
 ## Stack
 
 - Node.js, TypeScript, Express
-- Prisma and SQLite
+- Prisma and Supabase Postgres
 - Gemini for intent classification, with an optional OpenRouter or other backup provider
 - Passwords hashed with bcrypt, sessions as signed tokens
 
@@ -65,7 +66,7 @@ The API listens on http://localhost:3001.
 
 Names only. Do not commit real keys. `.env.example` has the placeholders.
 
-- `DATABASE_URL` — SQLite file, for example `file:./dev.db` (resolved inside the `prisma` folder)
+- `DATABASE_URL` — Supabase Postgres connection string. Keep the password in `.env` or the host settings.
 - `JWT_SECRET`
 - `CLINIC_TODAY` — required demo date, default `2026-12-15`
 - `CLINIC_NOW_TIME` — default `09:00`
@@ -106,9 +107,9 @@ Seeded bookings:
 
 ## Deploy
 
-This API is one Node process. `render.yaml` is set up for a free Render web service.
+The live API is https://shifacare-api-production.up.railway.app/. The website is https://aiclinic-frontend.vercel.app/ and should call that API.
 
-On the free plan the server sleeps after about 15 idle minutes, and a restart brings back the three seed appointments. Press **Reset demo data** at the start of a judging session. Bookings made after that stay until the next restart.
+`render.yaml` is an alternate free Render setup. On Railway, set `GEMINI_API_KEY` and `DATABASE_URL` in the service variables. Press **Reset demo data** at the start of a judging session.
 
 ```bash
 npm run build
@@ -124,5 +125,5 @@ Keep a spare AI key. Judging is about 10–15 messages.
 - The screen UI is not in this repo yet. The judge needs the frontend as well as this API.
 - Unusual wording needs `GEMINI_API_KEY`. Clear requests (a named doctor, "to Friday", "same time", "parson", "Yes", "11:30 is fine") still work if the model is down, and nothing is saved until confirm.
 - Keep the Gemini key in the host's environment when you deploy. It is not in this repository.
-- One server instance. Two copies of the API would not share one SQLite file.
+- The API is one Node process. The shared database is Supabase Postgres.
 - No signup, email verification, or payments. This is the demo clinic only.
